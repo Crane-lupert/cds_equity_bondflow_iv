@@ -1,0 +1,58 @@
+{
+  "project": "cds_equity_bondflow_iv",
+  "phase": 0,
+  "day": 1,
+  "status": "in_progress",
+  "lt1_declared_at": "2026-05-22T00:00:00Z",
+  "lt1_max_duration_h": 168,
+  "heartbeat_interval_h": 3,
+  "zero_llm_architecture": true,
+  "llm_cost_target_usd": 0.0,
+  "llm_cost_emergency_cap_usd": 3.0,
+  "coval_stafford_instrument_status": "pending_p0k1_gate",
+  "alternative_instruments_available": [
+    "manconi_massa_yasuda_2012",
+    "becker_ivashina_2015"
+  ],
+  "anderson_rubin_ci_fallback_available": true,
+  "bootstrap_steps": {
+    "step1_repo_structure": "PASS",
+    "step2_uv_sync_deps": "PASS",
+    "step3_governance_zero_llm_infra": "PASS",
+    "step4_wrds_7schema_usage_5step": "PASS",
+    "step5_yfinance_kenfrench": "PASS",
+    "step6_scoop_recheck_1": "PASS",
+    "step7_initial_commit": "in_progress"
+  },
+  "wrds_courier": {
+    "manifest_entries": 1490,
+    "schemas_processed": ["comp_na_daily_all", "crsp_a_indexes", "crsp_a_stock", "crsp_q_mutualfunds", "fisd_fisd", "markit_cds", "trace_enhanced"],
+    "views_created": 285,
+    "insufficient_privilege_count": 0,
+    "all_schemas_pass": true
+  },
+  "baselines": {
+    "yfinance_xlf_xli_xly_xlk_rows": 5788,
+    "ken_french_ff5_daily_zip_http": 200
+  },
+  "scoop_recheck_1": {
+    "queries_run": 7,
+    "direct_match_found": false,
+    "p08_freeze_trigger": false
+  },
+  "next_step": "Phase 0 Day 1 Step 0.1 — Markit CDS firm universe builder",
+  "wake_triggers": [
+    "LAYER A LOCKED",
+    "Mechanical kill P0/P1/P2",
+    "P0-K1 CRITICAL fire (3 IV all weak)",
+    "Alternative instrument activation",
+    "Anderson-Rubin CI fallback activation",
+    "P0-K10 zero-LLM architecture violation",
+    "LT-1 cumulative >= 144h",
+    "Phase 2 EOD audit final outcome",
+    "Budget > $3",
+    "Day 5 lookahead lock violation",
+    "B2 Lock 5/6 violation",
+    "Scoop new direct match paper"
+  ]
+}
