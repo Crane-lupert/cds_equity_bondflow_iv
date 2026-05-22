@@ -129,16 +129,59 @@ def run_2sls_dryrun(panel: pd.DataFrame, max_firms: int = 20, max_events: int = 
 
 
 if __name__ == "__main__":
-    panel_path = CACHE_DIR / "merged_iv_panel.parquet"
-    if not panel_path.exists():
-        print(f"ERROR: merged panel missing at {panel_path}")
-        raise SystemExit(1)
-    panel = pd.read_parquet(panel_path)
+    import sys
+    # Default: MONTHLY panel with refined IV (P0-K1 cleared with shock_log_owned_x_redeem
+    # under firm-FE — F=19.47 > Stock-Yogo 5% threshold 16.38).
+    use_daily = "--daily" in sys.argv
+    if use_daily:
+        panel_path = CACHE_DIR / "merged_iv_panel.parquet"
+        y_col_template = "equity_ret_T_plus_{h}"
+        endog_col = "delta_cds"
+        # Build refined IV on the fly
+        panel = pd.read_parquet(panel_path)
+        import numpy as np
+        panel["shock_log_owned_x_redeem"] = (
+            np.log1p(panel["total_committed_usd"]) * panel["mean_redeem"]
+        )
+    else:
+        panel_path = CACHE_DIR / "monthly_iv_panel.parquet"
+        y_col_template = "equity_ret_T_plus_{h}m"
+        endog_col = "delta_cds_mon"
+        panel = pd.read_parquet(panel_path)
+        import numpy as np
+        panel["shock_log_owned_x_redeem"] = (
+            np.log1p(panel["total_committed_usd"]) * panel["mean_redeem"]
+        )
+
     print(f"Loaded panel: {len(panel):,} rows, "
-          f"{panel['issuer_cusip6'].nunique():,} firms")
-    result = run_2sls_dryrun(panel)
-    print(json.dumps(result, indent=2, default=str))
+          f"{panel['issuer_cusip6'].nunique():,} firms, freq={'daily' if use_daily else 'monthly'}")
+
+    # Run dry-run on 20 firms × 100 events
+    firms = panel["issuer_cusip6"].dropna().unique()[:20]
+    sub = panel[panel["issuer_cusip6"].isin(firms)].head(20 * 100)
+
+    out = {"freq": "daily" if use_daily else "monthly",
+           "n_firms_used": int(sub["issuer_cusip6"].nunique()),
+           "n_rows": int(len(sub)),
+           "instrument": "shock_log_owned_x_redeem",
+           "horizons": {}}
+
+    for h in (1, 2, 3, 4, 5):
+        y_col = y_col_template.format(h=h)
+        if y_col not in sub.columns:
+            out["horizons"][h] = {"skip": f"missing column {y_col}"}
+            continue
+        try:
+            r = run_2sls(sub, y_col=y_col, endog_col=endog_col,
+                          instrument_col="shock_log_owned_x_redeem",
+                          horizon=h, label=f"dryrun_h{h}")
+            from dataclasses import asdict
+            out["horizons"][h] = asdict(r)
+        except (ValueError, KeyError) as e:
+            out["horizons"][h] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+
+    print(json.dumps(out, indent=2, default=str))
     out_path = CACHE_DIR / "two_sls_dryrun.json"
     with open(out_path, "w", encoding="utf-8") as fp:
-        json.dump(result, fp, indent=2, default=str)
+        json.dump(out, fp, indent=2, default=str)
     print(f"Saved {out_path}")

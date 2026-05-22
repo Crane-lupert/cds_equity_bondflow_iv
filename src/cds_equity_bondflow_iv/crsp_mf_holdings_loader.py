@@ -30,11 +30,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 CACHE_DIR = PROJECT_ROOT / "data" / "cache"
 
 
-def load_bond_holdings() -> pd.DataFrame:
+def build_bond_holdings_parquet() -> Path:
     """Filter CRSP MF holdings to bonds in our FISD US corporate universe.
 
-    Uses DuckDB-side COPY to parquet to avoid pulling 450M-row intermediate
-    into Python memory. Reads back the (much smaller) filtered parquet.
+    Writes the filtered slice to data/cache/crsp_mf_bond_holdings.parquet via
+    DuckDB COPY. Does NOT load it into Python memory (post-filter parquet can
+    still exceed 2GB; downstream consumers should query it via DuckDB SQL).
     """
     fisd_path = CACHE_DIR / "fisd_issue_us_corp.parquet"
     if not fisd_path.exists():
@@ -43,6 +44,10 @@ def load_bond_holdings() -> pd.DataFrame:
         )
 
     out_path = CACHE_DIR / "crsp_mf_bond_holdings.parquet"
+    if out_path.exists():
+        # Idempotent: file already written by a prior run
+        return out_path
+
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     db = duckdb.connect(str(wca.PROJECT_DB_PATH), read_only=False)
@@ -81,9 +86,14 @@ def load_bond_holdings() -> pd.DataFrame:
     """
     db.execute(sql_copy)
     db.close()
+    return out_path
 
-    # Read back the filtered parquet (small now)
-    return pd.read_parquet(out_path)
+
+def load_bond_holdings() -> pd.DataFrame:
+    """Backward-compat: ensure parquet exists then read back (may OOM for full
+    multi-GB filter result). Prefer DuckDB SQL access at consumer."""
+    out = build_bond_holdings_parquet()
+    return pd.read_parquet(out)
 
 
 def load_fund_monthly_tna_and_returns() -> pd.DataFrame:
@@ -141,34 +151,76 @@ def build_corporate_bond_fund_universe(
 
 
 def build_crsp_mf_caches(persist: bool = True) -> dict:
-    """Build the CRSP MF holdings + flow caches."""
+    """Build the CRSP MF holdings + flow caches via DuckDB (memory-bounded).
+
+    Holdings parquet may exceed 2GB; we compute summary stats and qualifying
+    fund-quarters via DuckDB SQL rather than loading the whole table into
+    Python memory.
+    """
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-    print("[1/3] Loading bond holdings (filter on FISD US corp universe)...")
-    holdings = load_bond_holdings()
+    print("[1/4] Writing bond holdings parquet (DuckDB COPY)...", flush=True)
+    holdings_path = build_bond_holdings_parquet()
+    print(f"  - holdings parquet: {holdings_path.stat().st_size / 1e6:.1f} MB", flush=True)
 
-    print("[2/3] Loading fund monthly TNA + returns...")
+    print("[2/4] Loading fund monthly TNA + returns parquet (DuckDB COPY)...", flush=True)
     tna_ret = load_fund_monthly_tna_and_returns()
+    print(f"  - tna_ret rows: {len(tna_ret):,}", flush=True)
 
-    print("[3/3] Identifying corporate bond fund universe...")
-    qualifying = build_corporate_bond_fund_universe(holdings)
+    print("[3/4] Aggregating holdings summary via DuckDB...", flush=True)
+    db = duckdb.connect(":memory:")
+    db.execute("SET memory_limit='4GB'")
+    db.execute("SET preserve_insertion_order=false")
+
+    abs_hold = str(holdings_path.resolve()).replace("\\", "/")
+    row = db.execute(f"""
+        SELECT
+            COUNT(*) AS n_rows,
+            COUNT(DISTINCT crsp_portno) AS n_portfolios,
+            COUNT(DISTINCT issuer_cusip6) AS n_issuer_cusip6,
+            COUNT(DISTINCT report_dt) AS n_report_dts,
+            MIN(report_dt) AS min_report_dt,
+            MAX(report_dt) AS max_report_dt
+        FROM read_parquet('{abs_hold}')
+    """).fetchone()
+    n_rows, n_ports, n_iss, n_dts, mn, mx = row
+    print(f"  - rows={n_rows:,} portfolios={n_ports:,} "
+          f"issuer_cusip6={n_iss:,} report_dts={n_dts}", flush=True)
+
+    print("[4/4] Building qualifying corporate-bond fund-quarter table...", flush=True)
+    qual_out = CACHE_DIR / "crsp_mf_qualifying_fund_quarters.parquet"
+    abs_qual = str(qual_out.resolve()).replace("\\", "/")
+    db.execute(f"""
+        COPY (
+            SELECT
+                crsp_portno,
+                report_dt,
+                SUM(percent_tna) AS total_pct_in_corp_bonds
+            FROM read_parquet('{abs_hold}')
+            WHERE percent_tna IS NOT NULL
+            GROUP BY crsp_portno, report_dt
+            HAVING SUM(percent_tna) >= 30.0
+        ) TO '{abs_qual}' (FORMAT 'parquet', COMPRESSION 'zstd')
+    """)
+    n_qual = db.execute(
+        f"SELECT COUNT(*) FROM read_parquet('{abs_qual}')"
+    ).fetchone()[0]
+    db.close()
 
     summary = {
-        "n_bond_holdings_rows": int(len(holdings)),
-        "n_unique_funds_in_holdings": int(holdings["crsp_portno"].nunique()) if len(holdings) else 0,
-        "n_unique_issuer_cusip6_in_holdings": int(holdings["issuer_cusip6"].nunique()) if len(holdings) else 0,
-        "n_unique_report_dates": int(holdings["report_dt"].nunique()) if len(holdings) else 0,
-        "min_report_dt": str(holdings["report_dt"].min()) if len(holdings) else None,
-        "max_report_dt": str(holdings["report_dt"].max()) if len(holdings) else None,
+        "n_bond_holdings_rows": int(n_rows),
+        "n_unique_funds_in_holdings": int(n_ports),
+        "n_unique_issuer_cusip6_in_holdings": int(n_iss),
+        "n_unique_report_dates": int(n_dts),
+        "min_report_dt": str(mn),
+        "max_report_dt": str(mx),
         "n_fund_month_tna_rows": int(len(tna_ret)),
         "n_unique_funds_in_tna": int(tna_ret["crsp_fundno"].nunique()) if len(tna_ret) else 0,
-        "n_qualifying_fund_quarter_pairs": int(len(qualifying)),
+        "n_qualifying_fund_quarter_pairs": int(n_qual),
+        "holdings_parquet_mb": round(holdings_path.stat().st_size / 1e6, 1),
     }
 
     if persist:
-        # holdings + tna_ret parquets already written by DuckDB COPY in their
-        # respective load_* functions; just persist auxiliary outputs.
-        qualifying.to_parquet(CACHE_DIR / "crsp_mf_qualifying_fund_quarters.parquet", index=False)
         with open(CACHE_DIR / "crsp_mf_summary.json", "w", encoding="utf-8") as fp:
             json.dump(summary, fp, indent=2, default=str)
 

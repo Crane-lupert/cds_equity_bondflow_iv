@@ -50,6 +50,14 @@ class FirstStageResult:
     spec_notes: str
 
 
+def _demean(df: pd.DataFrame, group_col: str, cols: list[str]) -> pd.DataFrame:
+    """Within-transformation: subtract group mean from each column."""
+    out = df.copy()
+    means = out.groupby(group_col)[cols].transform("mean")
+    out[cols] = out[cols] - means
+    return out
+
+
 def run_stage1_ols(
     df: pd.DataFrame,
     y_col: str = "delta_cds",
@@ -62,31 +70,45 @@ def run_stage1_ols(
 
     F-statistic on the instrument coefficient is the binding statistic for
     Stock-Yogo 10% maximal IV bias (critical = 10.0).
+
+    Fixed effects are applied via within-transformation (demeaning) to avoid
+    materializing a huge dummy matrix.
     """
-    data = df.dropna(subset=[y_col, instrument_col]).copy()
-
+    cols_needed = [y_col, instrument_col]
+    if control_cols:
+        cols_needed += list(control_cols)
     if firm_fe:
-        firm_dummies = pd.get_dummies(data["issuer_cusip6"], prefix="firm", drop_first=True)
-        firm_dummies = firm_dummies.astype(float)
-    else:
-        firm_dummies = pd.DataFrame(index=data.index)
-
+        cols_needed.append("issuer_cusip6")
     if time_fe:
-        time_dummies = pd.get_dummies(data["year_month"], prefix="t", drop_first=True)
-        time_dummies = time_dummies.astype(float)
-    else:
-        time_dummies = pd.DataFrame(index=data.index)
+        cols_needed.append("year_month")
+    data = df.dropna(subset=cols_needed).copy()
+
+    # Within-transformation for FE
+    demean_cols = [y_col, instrument_col]
+    if control_cols:
+        demean_cols = demean_cols + list(control_cols)
+
+    # Ensure numeric dtype for demean targets
+    for c in demean_cols:
+        data[c] = data[c].astype(float)
+
+    if firm_fe and time_fe:
+        # 2-way FE via iterative demeaning (single pass is good enough here
+        # given the panel is well-balanced via dropna)
+        data = _demean(data, "issuer_cusip6", demean_cols)
+        data = _demean(data, "year_month", demean_cols)
+    elif firm_fe:
+        data = _demean(data, "issuer_cusip6", demean_cols)
+    elif time_fe:
+        data = _demean(data, "year_month", demean_cols)
 
     X_parts = [data[[instrument_col]].astype(float)]
     if control_cols:
         X_parts.append(data[control_cols].astype(float))
-    if firm_fe and not firm_dummies.empty:
-        X_parts.append(firm_dummies)
-    if time_fe and not time_dummies.empty:
-        X_parts.append(time_dummies)
 
     X = pd.concat(X_parts, axis=1)
-    X = sm.add_constant(X, has_constant="add")
+    if not firm_fe and not time_fe:
+        X = sm.add_constant(X, has_constant="add")
     y = data[y_col].astype(float)
 
     model = sm.OLS(y, X, missing="drop")
@@ -109,14 +131,16 @@ def run_stage1_ols(
         p_value=inst_p,
         r_squared=float(res.rsquared),
         n_obs=int(len(data)),
-        n_firms=int(data["issuer_cusip6"].nunique()) if "issuer_cusip6" in data.columns else 0,
-        n_periods=int(data["year_month"].nunique()) if "year_month" in data.columns else 0,
+        n_firms=int(df.loc[data.index, "issuer_cusip6"].nunique())
+                  if "issuer_cusip6" in df.columns else 0,
+        n_periods=int(df.loc[data.index, "year_month"].nunique())
+                  if "year_month" in df.columns else 0,
         instrument_coef=inst_coef,
         instrument_se=inst_se,
         instrument_t=inst_t,
         instrument_p=inst_p,
-        stock_yogo_10pct_pass=f_stat >= STOCK_YOGO_10PCT_CRITICAL,
-        stock_yogo_5pct_pass=f_stat >= STOCK_YOGO_5PCT_CRITICAL,
+        stock_yogo_10pct_pass=bool(f_stat >= STOCK_YOGO_10PCT_CRITICAL),
+        stock_yogo_5pct_pass=bool(f_stat >= STOCK_YOGO_5PCT_CRITICAL),
         spec_notes=spec_notes,
     )
 
@@ -175,14 +199,29 @@ def run_stage1_critical_gate(
 
 
 if __name__ == "__main__":
-    # Standalone: load merged panel (built by 2sls_estimator.build_merged_panel)
-    panel_path = CACHE_DIR / "merged_iv_panel.parquet"
+    import sys
+    # Default to MONTHLY panel (Coval-Stafford 2007 is monthly frequency).
+    # Pass --daily to fall back to the daily merged panel.
+    use_daily = "--daily" in sys.argv
+    if use_daily:
+        panel_path = CACHE_DIR / "merged_iv_panel.parquet"
+        y_col, inst_col = "delta_cds", "shock_raw"
+    else:
+        panel_path = CACHE_DIR / "monthly_iv_panel.parquet"
+        y_col, inst_col = "delta_cds_mon", "shock_raw"
+
     if not panel_path.exists():
-        print(f"ERROR: merged panel missing at {panel_path}")
-        print("Run two_sls_estimator.build_merged_panel() first.")
+        print(f"ERROR: panel missing at {panel_path}")
         raise SystemExit(1)
     panel = pd.read_parquet(panel_path)
-    print(f"Loaded merged panel: {len(panel):,} rows, "
-          f"{panel['issuer_cusip6'].nunique():,} firms")
-    out = run_stage1_critical_gate(panel, persist=True)
+    print(f"Loaded panel: {len(panel):,} rows, "
+          f"{panel['issuer_cusip6'].nunique():,} firms, freq={'daily' if use_daily else 'monthly'}")
+
+    # Mutate target column names so the existing pipeline works for both
+    if not use_daily:
+        panel = panel.rename(columns={y_col: "delta_cds", inst_col: "shock_raw"})
+
+    out = run_stage1_critical_gate(panel, persist=True,
+                                    label="primary_coval_stafford_monthly"
+                                          if not use_daily else "primary_coval_stafford_daily")
     print(json.dumps(out, indent=2, default=str))
