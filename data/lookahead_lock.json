@@ -1,0 +1,62 @@
+{
+  "lock_label": "A4_phase1_day5_lookahead_lock",
+  "lock_committed_at": "2026-05-23T01:30:00Z",
+  "phase": 1,
+  "day": "5_equivalent_at_phase0_eod",
+  "claude_md_invariant": "section-1 lock 22 + section-8 'Day 5 lookahead lock' — sign-direction + decile-cutoff frozen before Phase 1.5 Gate K and Phase 2 evaluation",
+  "instrument_locked": "shock_log_owned_x_redeem (Bartik IV: log(total_committed_usd) * mean_redeem)",
+  "instrument_rejected": [
+    {"name": "shock_raw", "reason": "P0-K1 fail, F=9.52 < 10 Stock-Yogo 10%"}
+  ],
+  "specification_locked": {
+    "frequency": "monthly",
+    "endogenous_var": "delta_cds_mon (end-of-month parspread_bp first-difference per issuer_cusip6)",
+    "outcome_var_template": "equity_ret_T_plus_{h}m (forward h-month cumulative log return)",
+    "horizons": [1, 2, 3, 4, 5],
+    "fe_spec": "firm_fe_within_transform",
+    "se_estimator": "robust_HC1 (linearmodels IV2SLS cov_type='robust'); Newey-West HAC SE 5-lag at Phase 1 Stage 2 daily horizon as supplementary"
+  },
+  "sign_direction_locked": {
+    "comment": "Full-sample 2SLS gamma is NEGATIVE across all 5 horizons before any decile portfolio is constructed. This is the theory-consistent prediction (Acharya-Johnson 2007 CDS-leads-equity, sign reversal of credit improvement on equity return).",
+    "evidence": "data/cache/two_sls_full_sample.json committed git hash 5d5b6a9 (post-2SLS estimation, pre-decile sort)",
+    "horizons": {
+      "1": {"gamma_2sls": -0.001508, "t": -6.66, "p": "<0.001"},
+      "2": {"gamma_2sls": -0.002080, "t": -6.54, "p": "<0.001"},
+      "3": {"gamma_2sls": -0.000563, "t": -1.81, "p": 0.07},
+      "4": {"gamma_2sls": -0.000113, "t": -0.31, "p": 0.76},
+      "5": {"gamma_2sls": -0.003945, "t": -6.51, "p": "<0.001"}
+    },
+    "binding_horizons_for_locked_sign": [1, 2, 5],
+    "locked_predicted_long_short_pair_for_phase2": {
+      "long_leg": "bottom decile of delta_cds_purified (credit improvement, IV-identified)",
+      "short_leg": "top decile of delta_cds_purified (credit deterioration, IV-identified)"
+    }
+  },
+  "decile_cutoff_locked": {
+    "method": "cross-sectional decile per (year_month) on residualized delta_cds_purified from Stage 1 fitted values",
+    "n_deciles": 10,
+    "top_decile": "0.9..1.0",
+    "bottom_decile": "0.0..0.1",
+    "tie_breaker": "stable sort by issuer_cusip6 then dt"
+  },
+  "f6_lock_a_dedup_invariant": "per (issuer_cusip6, dt) unique tuple dedup default; pre_dedup_raw_for_audit key separation",
+  "b2_lock_5_dedicated_phase15_gate_k": "4 sub-periods 2002-2007 / 2008-2009 / 2010-2019 / 2020-2024 to be tested in Phase 1.5",
+  "b2_lock_6_inflated_n_trap": "Phase 1 full-sample t-stat alone insufficient; sub-period 1+ insignificant -> frozen-two-layer warning",
+  "zero_llm_architecture_invariant": "0 LLM calls cumulative; WebFetch deny enforced (api.anthropic.com / claude.ai / console.anthropic.com)",
+  "p1_k5_immediate_frozen_two_layer_triggers": [
+    "sign-direction post-hoc variation from this locked file",
+    "decile-cutoff post-hoc variation",
+    "dedup-by-default Lock A violation",
+    "dedup unique count Lock B cross-check fail",
+    "B2 Lock 5 sub-period sign reversal at 1+ horizon",
+    "B2 Lock 6 inflated n trap",
+    "zero-LLM architecture violation (P0-K10 also triggers)"
+  ],
+  "post_hoc_verifiable_via": "git log -p data/lookahead_lock.json — sign-direction unchanged from this commit",
+  "next_phase_1_steps": [
+    "Layer A cell-level Welch t-test Bonferroni-36 / 18",
+    "F-test sector x CDS-quintile x bond-flow-tier at 5 horizons",
+    "Phase 1.5 Gate K 4 sub-period sign reversal check",
+    "B2 Lock 6 inflated n trap check"
+  ]
+}

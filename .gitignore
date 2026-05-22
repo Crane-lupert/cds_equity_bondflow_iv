@@ -12,7 +12,7 @@ secrets/
 data/cache/
 data/raw/
 data/manifest_openrouter_spend.jsonl
-data/lookahead_lock.json
+# data/lookahead_lock.json — MUST be committed (CLAUDE.md section-1 lock 22, P1-K5 invariant, post-hoc verifiable via `git log -p`)
 audits/cache/
 .vscode/
 .idea/
