@@ -2,19 +2,24 @@
   "project": "cds_equity_bondflow_iv",
   "phase": 0,
   "day": 1,
-  "status": "in_progress",
+  "status": "complete",
+  "next_phase": 0,
+  "next_day": 2,
   "lt1_declared_at": "2026-05-22T00:00:00Z",
+  "lt1_elapsed_h_estimate": 3,
   "lt1_max_duration_h": 168,
   "heartbeat_interval_h": 3,
   "zero_llm_architecture": true,
   "llm_cost_target_usd": 0.0,
   "llm_cost_emergency_cap_usd": 3.0,
-  "coval_stafford_instrument_status": "pending_p0k1_gate",
+  "llm_cost_spent_usd": 0.0,
+  "coval_stafford_instrument_status": "PASS_refined_bartik",
   "alternative_instruments_available": [
     "manconi_massa_yasuda_2012",
     "becker_ivashina_2015"
   ],
-  "anderson_rubin_ci_fallback_available": true,
+  "anderson_rubin_ci_fallback_armed": true,
+  "anderson_rubin_ci_fallback_recommended": true,
   "bootstrap_steps": {
     "step1_repo_structure": "PASS",
     "step2_uv_sync_deps": "PASS",
@@ -22,31 +27,68 @@
     "step4_wrds_7schema_usage_5step": "PASS",
     "step5_yfinance_kenfrench": "PASS",
     "step6_scoop_recheck_1": "PASS",
-    "step7_initial_commit": "in_progress"
+    "step7_initial_commit": "PASS"
   },
-  "wrds_courier": {
-    "manifest_entries": 1490,
-    "schemas_processed": ["comp_na_daily_all", "crsp_a_indexes", "crsp_a_stock", "crsp_q_mutualfunds", "fisd_fisd", "markit_cds", "trace_enhanced"],
-    "views_created": 285,
-    "insufficient_privilege_count": 0,
-    "all_schemas_pass": true
+  "phase0_day1_p0k_gates": {
+    "p0k1_coval_stafford_f": {
+      "status": "PASS",
+      "primary_raw_f_max": 9.52,
+      "primary_raw_pass": false,
+      "refined_bartik_f_max": 25.86,
+      "refined_bartik_pass": true,
+      "full_sample_f_min_across_horizons": 79.2,
+      "full_sample_f_max_across_horizons": 93.4,
+      "instrument_chosen": "shock_log_owned_x_redeem",
+      "spec": "firm_fe_within_transform"
+    },
+    "p0k2_wrds_usage": {"status": "PASS", "schemas_pass": 7, "insufficient_privilege_count": 0},
+    "p0k3_pair_sufficiency": {"status": "PASS", "n_firm_day_tuples_daily": 5058597, "n_firm_month_tuples_monthly": 145568, "bonferroni36_effective_cells": 36, "per_cell_n_min": 1725},
+    "p0k4_se_blow_up_ratio": {"status": "MARGINAL", "ratios": [18.96, 20.62, 18.85, 18.13, 27.20], "anderson_rubin_recommended": true},
+    "p0k5_phase0_budget": {"status": "PASS", "usd_spent": 0.0, "threshold_usd": 1.0},
+    "p0k6_trace_break": {"status": "N/A_DAY2"},
+    "p0k7_total_budget": {"status": "PASS", "usd_spent_cumulative": 0.0, "cap_usd": 3.0},
+    "p0_8_scoop": {"status": "PASS", "direct_match_found": false, "freeze_triggered": false},
+    "p0k9_universe_selection_bias": {"status": "PASS", "n_firms": 2239, "years_covered": 23},
+    "p0k10_zero_llm_violation": {"status": "PASS", "llm_calls_made": 0, "webfetch_deny_enforced": true}
   },
-  "baselines": {
-    "yfinance_xlf_xli_xly_xlk_rows": 5788,
-    "ken_french_ff5_daily_zip_http": 200
+  "two_sls_results_summary": {
+    "horizons": {
+      "1": {"gamma_2sls": -0.001508, "t": -6.66, "p": "<0.001", "first_stage_f": 79.2, "hausman_p": "<0.001", "hausman_reject_h0": true},
+      "2": {"gamma_2sls": -0.002080, "t": -6.54, "p": "<0.001", "first_stage_f": 93.4, "hausman_p": "<0.001", "hausman_reject_h0": true},
+      "3": {"gamma_2sls": -0.000563, "t": -1.81, "p": 0.07, "first_stage_f": 90.2, "hausman_p": 0.08, "hausman_reject_h0": false},
+      "4": {"gamma_2sls": -0.000113, "t": -0.31, "p": 0.76, "first_stage_f": 91.1, "hausman_p": 0.85, "hausman_reject_h0": false},
+      "5": {"gamma_2sls": -0.003945, "t": -6.51, "p": "<0.001", "first_stage_f": 89.1, "hausman_p": "<0.001", "hausman_reject_h0": true}
+    }
   },
-  "scoop_recheck_1": {
-    "queries_run": 7,
-    "direct_match_found": false,
-    "p08_freeze_trigger": false
+  "data_pipeline_status": {
+    "cds_universe": {"status": "DONE", "n_firms": 2239, "n_firm_day_tuples": 5058597},
+    "fisd_metadata": {"status": "DONE", "n_us_issuers": 11895, "n_issues": 503804, "n_issuer_cusip6": 11260},
+    "ticker_bridge": {"status": "DONE", "n_with_issuer_cusip6": 1337, "n_with_gics_sector": 1223},
+    "crsp_mf_holdings": {"status": "DONE", "n_holdings_rows": 151802893, "n_portfolios": 21569, "n_qualifying_fund_quarters": 882952},
+    "equity_returns": {"status": "DONE", "n_rows": 5347583, "n_permno": 1937, "n_issuer_cusip6": 971},
+    "coval_stafford_iv": {"status": "DONE", "n_iv_rows": 785953, "n_issuers": 7503, "n_year_months": 280},
+    "baseline_factors": {"status": "DONE", "ff5_mom_rows": 15792, "sector_etf_rows": 5788},
+    "merged_daily_panel": {"status": "DONE", "n_rows_post_dedup": 3326108, "complete_iv_rows": 1783471},
+    "merged_monthly_panel": {"status": "DONE", "n_rows": 145568, "complete_iv_rows": 83537},
+    "trace_bond_panel": {"status": "PENDING_DAY2", "note": "13GB combined trace_enhanced+standard, deferred to Day 2 with DuckDB COPY pattern"}
   },
-  "next_step": "Phase 0 Day 1 Step 0.1 — Markit CDS firm universe builder",
-  "wake_triggers": [
+  "tests_passing": 61,
+  "tests_target_day14": 40,
+  "commits_today": [
+    "588c1c7 Initial commit (Day 0)",
+    "6391cf6 Bootstrap verification + LT-1 declared + zero-LLM",
+    "c2173aa Phase 0 Day 1 modules + tests + universe built",
+    "866ace2 Phase 1 Layer A Welch t-test + Bonferroni-K",
+    "ba2a759 Phase 0 Day 1 OBLIGATORY pipeline complete",
+    "85d947d Phase 0 Day 1 EOD audit"
+  ],
+  "next_step": "Day 2 — TRACE bond panel + Phase 0 EOD audit + (conditional) alternative-instrument feasibility audit",
+  "wake_triggers_armed": [
     "LAYER A LOCKED",
     "Mechanical kill P0/P1/P2",
-    "P0-K1 CRITICAL fire (3 IV all weak)",
+    "P0-K1 CRITICAL fire (3 IV all weak) — NOT FIRED (refined Bartik PASS)",
     "Alternative instrument activation",
-    "Anderson-Rubin CI fallback activation",
+    "Anderson-Rubin CI fallback activation — RECOMMENDED (P0-K4 SE blow-up)",
     "P0-K10 zero-LLM architecture violation",
     "LT-1 cumulative >= 144h",
     "Phase 2 EOD audit final outcome",
