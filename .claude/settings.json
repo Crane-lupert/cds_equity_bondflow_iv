@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Read(D:/vscode/cds_equity_bondflow_iv/**)",
+      "Edit(D:/vscode/cds_equity_bondflow_iv/**)",
+      "Write(D:/vscode/cds_equity_bondflow_iv/**)",
+      "Read(E:/wrds-data-courier/**)",
+      "Read(D:/vscode/portfolio-coordination/**)",
+      "Read(D:/vscode/meta-harness/**)",
+      "Bash(python*)",
+      "Bash(uv*)",
+      "Bash(pytest*)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
+      "Bash(git status*)",
+      "Bash(git log*)",
+      "Bash(git diff*)",
+      "Bash(git show*)",
+      "Bash(git rev-parse*)",
+      "Bash(curl*)",
+      "Bash(streamlit*)",
+      "Bash(jupyter*)",
+      "Bash(ls*)",
+      "Bash(cat*)",
+      "Bash(grep*)",
+      "Bash(find*)",
+      "Bash(head*)",
+      "Bash(tail*)",
+      "Bash(echo*)",
+      "Bash(mkdir*)",
+      "Bash(touch*)",
+      "Bash(cp*)",
+      "Bash(mv*)",
+      "Bash(gzip*)",
+      "Bash(wc*)",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Bash(gh*)",
+      "Bash(git push*)",
+      "Bash(rm -rf*)",
+      "WebFetch(api.anthropic.com)",
+      "WebFetch(claude.ai)",
+      "WebFetch(console.anthropic.com)"
+    ]
+  }
+}
