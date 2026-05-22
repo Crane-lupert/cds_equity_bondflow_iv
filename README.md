@@ -4,7 +4,7 @@ QR Scout alpha-research repo — Credit/Equity Relative Value pod 신설 1st ins
 
 **Hypothesis**: Markit CDS 5Y daily spread × TRACE corporate bond transaction × fisd issuance metadata — **Coval-Stafford 2007 sector-mean mutual fund redemption shock × bond holding share** as instrumental variable for mechanical bond-flow-driven CDS spread change. **IV-purified CDS innovation residual** (Acharya-Johnson 2007 lead-lag re-test, IV-style) × cross-section equity drift T+1 ~ T+5 L/S decile. Market-neutral via sector ETF (XLF / XLI / XLY / XLK GICS-mapped) hedge.
 
-**Status**: launching (2026-05-22, autopilot 진입 대기)
+**Status**: **FROZEN-TWO-LAYER** (2026-05-23) — Layer A mechanism PASS (Stage 1 F=79-93, Hausman rejects H0), but Phase 1.5 Gate K **B2 Lock 5 sub-period sign reversal** fired (P1-K6) → trading rule not regime-stable. 9th portfolio frozen-two-layer instance. See [FROZEN_TWO_LAYER.md](FROZEN_TWO_LAYER.md) + [reports/postmortems/2026-05-23-A4-frozen-two-layer-postmortem.md](reports/postmortems/2026-05-23-A4-frozen-two-layer-postmortem.md).
 
 **Zero-LLM architecture (A3 critique direct response)**: NO LLM dependency. Vendor model deprecation / re-training drift / API retire 회피. WebFetch deny for `api.anthropic.com` / `claude.ai` / `console.anthropic.com` 인프라 수준 enforcement.
 
