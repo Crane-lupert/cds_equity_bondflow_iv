@@ -39,84 +39,70 @@ def build_trace_panel(persist: bool = True, year_start: int = 2002, year_end: in
             "Run fisd_metadata_loader.build_fisd_metadata() first."
         )
 
-    db = duckdb.connect(str(wca.PROJECT_DB_PATH), read_only=True)
+    db = duckdb.connect(str(wca.PROJECT_DB_PATH), read_only=False)
 
-    # Register the FISD issue universe as a DuckDB view (parquet read).
-    # We use both issue_cusip (8-char) and complete_cusip (9-char with checksum)
-    # to maximize join coverage with TRACE.cusip_id (which is 9-char with checksum).
+    # Issuer-level pre-filter is cheaper than per-row EXISTS subquery — use
+    # issuer_cusip6 IN (...) which prunes via predicate pushdown.
     db.execute(f"""
-        CREATE OR REPLACE TEMP VIEW fisd_issue_universe AS
-        SELECT
-            issue_id,
-            issuer_id,
-            issuer_cusip,
-            issue_cusip,
-            complete_cusip,
-            maturity_dt,
-            offering_dt,
-            offering_amt,
-            principal_amt
+        CREATE OR REPLACE TEMP VIEW fisd_issuer_cusip6_set AS
+        SELECT DISTINCT issuer_cusip AS issuer_cusip6
         FROM read_parquet('{fisd_path.as_posix()}')
+        WHERE issuer_cusip IS NOT NULL
     """)
 
-    # Filter trace_enhanced to corporate bond transactions on our FISD universe.
-    # trc_st = 'T' means trade (not cancel/correct).
-    # Key columns: cusip_id (9-char), trd_exctn_dt, rptd_pr (price as % of par),
-    # entrd_vol_qt (volume in par $), trc_st, scrty_type_cd
     sql = f"""
-    WITH trace_filtered AS (
-        SELECT
-            cusip_id,
-            CAST(trd_exctn_dt AS DATE) AS exec_dt,
-            TRY_CAST(rptd_pr AS DOUBLE) AS price,
-            TRY_CAST(entrd_vol_qt AS DOUBLE) AS volume,
-            substr(cusip_id, 1, 6) AS issuer_cusip6
-        FROM trace_enhanced.trace_enhanced
-        WHERE trc_st = 'T'
-          AND cusip_id IS NOT NULL
-          AND TRY_CAST(rptd_pr AS DOUBLE) IS NOT NULL
-          AND TRY_CAST(entrd_vol_qt AS DOUBLE) IS NOT NULL
-          AND TRY_CAST(rptd_pr AS DOUBLE) > 0
-          AND TRY_CAST(entrd_vol_qt AS DOUBLE) > 0
-          AND CAST(trd_exctn_dt AS DATE) >= DATE '{year_start}-01-01'
-          AND CAST(trd_exctn_dt AS DATE) <= DATE '{year_end}-12-31'
-    ),
-    trace_in_fisd AS (
-        SELECT t.*
-        FROM trace_filtered t
-        WHERE EXISTS (
-            SELECT 1 FROM fisd_issue_universe f
-            WHERE f.issue_cusip = t.cusip_id
-               OR f.complete_cusip = t.cusip_id
-               OR f.issuer_cusip = t.issuer_cusip6
-        )
-    )
     SELECT
-        issuer_cusip6,
-        exec_dt,
-        SUM(price * volume) / SUM(volume)   AS vw_price,
-        SUM(volume)                         AS total_volume_par,
-        COUNT(*)                            AS n_trades,
-        COUNT(DISTINCT cusip_id)            AS n_unique_bonds
-    FROM trace_in_fisd
+        substr(cusip_id, 1, 6) AS issuer_cusip6,
+        CAST(trd_exctn_dt AS DATE) AS exec_dt,
+        SUM(TRY_CAST(rptd_pr AS DOUBLE) * TRY_CAST(entrd_vol_qt AS DOUBLE))
+            / SUM(TRY_CAST(entrd_vol_qt AS DOUBLE)) AS vw_price,
+        SUM(TRY_CAST(entrd_vol_qt AS DOUBLE)) AS total_volume_par,
+        COUNT(*) AS n_trades,
+        COUNT(DISTINCT cusip_id) AS n_unique_bonds
+    FROM trace_enhanced.trace_enhanced
+    WHERE trc_st = 'T'
+      AND cusip_id IS NOT NULL
+      AND TRY_CAST(rptd_pr AS DOUBLE) IS NOT NULL
+      AND TRY_CAST(entrd_vol_qt AS DOUBLE) IS NOT NULL
+      AND TRY_CAST(rptd_pr AS DOUBLE) > 0
+      AND TRY_CAST(entrd_vol_qt AS DOUBLE) > 0
+      AND CAST(trd_exctn_dt AS DATE) >= DATE '{year_start}-01-01'
+      AND CAST(trd_exctn_dt AS DATE) <= DATE '{year_end}-12-31'
+      AND substr(cusip_id, 1, 6) IN (SELECT issuer_cusip6 FROM fisd_issuer_cusip6_set)
     GROUP BY issuer_cusip6, exec_dt
     """
 
-    df = db.execute(sql).fetch_df()
+    # DuckDB COPY-to-parquet pattern (avoid OOM on 447M-row trace_enhanced)
+    out_path = CACHE_DIR / "trace_bond_panel.parquet"
+    abs_out = str(out_path.resolve()).replace("\\", "/")
+    db.execute("SET memory_limit='4GB'")
+    db.execute("SET preserve_insertion_order=false")
+    db.execute(f"COPY ({sql}) TO '{abs_out}' (FORMAT 'parquet', COMPRESSION 'zstd', ROW_GROUP_SIZE 100000)")
     db.close()
 
+    # Read back summary stats only (small)
+    db2 = duckdb.connect(":memory:")
+    row = db2.execute(
+        f"SELECT COUNT(*) n, COUNT(DISTINCT issuer_cusip6) ni, "
+        f"COUNT(DISTINCT exec_dt) nd, MIN(exec_dt) mn, MAX(exec_dt) mx, "
+        f"SUM(total_volume_par) tv "
+        f"FROM read_parquet('{abs_out}')"
+    ).fetchone()
+    db2.close()
+    n_rows, n_iss, n_dts, mn, mx, total_vol = row
+
     summary = {
-        "n_issuer_day_rows": int(len(df)),
-        "n_unique_issuers_cusip6": int(df["issuer_cusip6"].nunique()) if len(df) else 0,
-        "n_unique_dates": int(df["exec_dt"].nunique()) if len(df) else 0,
-        "min_date": str(df["exec_dt"].min()) if len(df) else None,
-        "max_date": str(df["exec_dt"].max()) if len(df) else None,
-        "total_volume_par_USD": float(df["total_volume_par"].sum()) if len(df) else 0.0,
+        "n_issuer_day_rows": int(n_rows),
+        "n_unique_issuers_cusip6": int(n_iss) if n_iss else 0,
+        "n_unique_dates": int(n_dts) if n_dts else 0,
+        "min_date": str(mn) if mn else None,
+        "max_date": str(mx) if mx else None,
+        "total_volume_par_USD": float(total_vol) if total_vol else 0.0,
         "year_range": [year_start, year_end],
+        "trace_panel_parquet_mb": round(out_path.stat().st_size / 1e6, 1),
     }
 
     if persist:
-        df.to_parquet(CACHE_DIR / "trace_bond_panel.parquet", index=False)
         with open(CACHE_DIR / "trace_bond_panel_summary.json", "w", encoding="utf-8") as fp:
             json.dump(summary, fp, indent=2, default=str)
 
